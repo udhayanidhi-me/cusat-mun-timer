@@ -24,8 +24,12 @@ const css = fs.readFileSync(cssPath, 'utf8');
 assert.equal(/backdrop-filter|display:\s*(flex|grid)|linear-gradient|\bgap:|letter-spacing/i.test(css), false,
     'stylesheet.css contains CSS unsupported by GNOME St or prone to label truncation');
 
-// 4. Unit-test pure countdown and clock helpers + UI guards
+// 4. Unit-test pure countdown and clock helpers + GNOME Shell 51 API guards
 const src = fs.readFileSync(extPath, 'utf8');
+assert.equal(src.includes('affectsInputRegion'), false,
+    'addChrome in GNOME Shell 51 rejects affectsInputRegion');
+assert.ok(src.includes('affectsStruts: false'), 'hover chrome must not affect struts');
+assert.ok(src.includes('trackFullscreen: false'), 'hover chrome must declare trackFullscreen');
 assert.ok(src.includes('Pango.EllipsizeMode.NONE'), 'labels must disable ellipsizing');
 assert.ok(src.includes('homogeneous = true'), 'countdown tiles must be equal width');
 const snippet = src.slice(src.indexOf('const SITE_URL'), src.indexOf('function loadState()'));

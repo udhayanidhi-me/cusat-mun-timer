@@ -80,7 +80,7 @@ function computeConferenceState(nowMs) {
             seconds,
             progress,
             progressLabel: 'ROAD TO CUSAT MUN',
-            footerLeft: 'Opening · 22 Jan, 09:00 IST',
+            footerLeft: '22 Jan · 09:00 IST',
             panelText,
         };
     }
@@ -102,7 +102,7 @@ function computeConferenceState(nowMs) {
             minutesLeft: Math.floor((remaining % 3600000) / 60000),
             progress,
             progressLabel: `DAY ${dayNum} OF 3 · IN SESSION`,
-            footerLeft: 'Closing · 24 Jan, 19:00 IST',
+            footerLeft: '24 Jan · 19:00 IST',
             panelText: `D${dayNum} · CUSAT MUN`,
         };
     }
@@ -325,11 +325,21 @@ export default class CusatMunCountdownExtension extends Extension {
         this._timerLastTickMs = 0;
         this._lastProgressRatio = 0;
         this._lastTimerRatio = 0;
-        this._cardInChrome = false;
         this._hoverHideId = 0;
         this._hoverShown = false;
 
-        this._buildCard();
+        // Permanent zero-reparenting dual-view architecture:
+        // 1. Desktop card permanently lives on the wallpaper layer (behind all windows)
+        this._desktopCard = this._createCardView({interactive: false});
+        Main.layoutManager._backgroundGroup.add_child(this._desktopCard.root);
+
+        // 2. Hover peek card permanently lives in Shell chrome (above windows when hovered)
+        this._hoverCard = this._createCardView({interactive: true});
+        Main.layoutManager.addChrome(this._hoverCard.root, {
+            affectsStruts: false,
+            trackFullscreen: false,
+        });
+
         this._indicator = new CusatMunIndicator(this);
         Main.panel.addToStatusArea(this.uuid, this._indicator, 1, 'right');
 
@@ -339,20 +349,23 @@ export default class CusatMunCountdownExtension extends Extension {
             this._signals.push([obj, id]);
         };
 
-        addSig(Main.layoutManager, 'monitors-changed', () => this._repositionCard());
-        addSig(global.display, 'workareas-changed', () => this._repositionCard());
-        addSig(this._card, 'notify::width', () => {
-            this._repositionCard();
-            this._updateProgressBars();
-        });
-        addSig(this._card, 'notify::height', () => this._repositionCard());
-        addSig(this._progressTrack, 'notify::width', () => this._updateProgressBars());
-        addSig(this._timerTrack, 'notify::width', () => this._updateProgressBars());
+        addSig(Main.layoutManager, 'monitors-changed', () => this._repositionAll());
+        addSig(global.display, 'workareas-changed', () => this._repositionAll());
 
-        // Hover-to-show peek logic (when unpinned)
+        for (const view of [this._desktopCard, this._hoverCard]) {
+            addSig(view.root, 'notify::width', () => {
+                this._repositionAll();
+                this._updateProgressBarsForView(view);
+            });
+            addSig(view.root, 'notify::height', () => this._repositionAll());
+            addSig(view.progressTrack, 'notify::width', () => this._updateProgressBarsForView(view));
+            addSig(view.timerTrack, 'notify::width', () => this._updateProgressBarsForView(view));
+        }
+
+        // Hover-to-show peek signals
         addSig(this._indicator, 'notify::hover', () => this._onHoverChanged());
-        addSig(this._card, 'notify::hover', () => this._onHoverChanged());
-        addSig(this._pinBtn, 'notify::hover', () => this._onHoverChanged());
+        addSig(this._hoverCard.root, 'notify::hover', () => this._onHoverChanged());
+        addSig(this._hoverCard.pinBtn, 'notify::hover', () => this._onHoverChanged());
         addSig(this._indicator.menu, 'open-state-changed', (_menu, isOpen) => {
             if (isOpen && !this.state.pinned)
                 this._hideHoverCard(true);
@@ -362,8 +375,9 @@ export default class CusatMunCountdownExtension extends Extension {
         this._tick();
         this._idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._idleId = 0;
-            this._repositionCard();
-            this._updateProgressBars();
+            this._repositionAll();
+            this._updateProgressBarsForView(this._desktopCard);
+            this._updateProgressBarsForView(this._hoverCard);
             return GLib.SOURCE_REMOVE;
         });
 
@@ -397,25 +411,23 @@ export default class CusatMunCountdownExtension extends Extension {
             this._indicator.destroy();
             this._indicator = null;
         }
-        if (this._card) {
-            if (this._cardInChrome) {
-                Main.layoutManager.removeChrome(this._card);
-                this._cardInChrome = false;
-            }
-            this._card.destroy();
-            this._card = null;
+        if (this._hoverCard) {
+            Main.layoutManager.removeChrome(this._hoverCard.root);
+            this._hoverCard.root.destroy();
+            this._hoverCard = null;
         }
-        this._pinBtn = null;
-        this._pinIcon = null;
-        this._tiles = null;
+        if (this._desktopCard) {
+            this._desktopCard.root.destroy();
+            this._desktopCard = null;
+        }
     }
 
-    _buildCard() {
-        this._card = new St.BoxLayout({
+    _createCardView({interactive}) {
+        const root = new St.BoxLayout({
             style_class: 'cusat-mun-card',
             orientation: Clutter.Orientation.VERTICAL,
-            reactive: true,
-            track_hover: true,
+            reactive: interactive,
+            track_hover: interactive,
             can_focus: false,
             visible: false,
         });
@@ -461,29 +473,31 @@ export default class CusatMunCountdownExtension extends Extension {
             text: 'Cochin University of Science & Tech',
         }));
 
-        this._pinIcon = new St.Icon({
+        const pinIcon = new St.Icon({
             icon_name: 'view-pin-symbolic',
             icon_size: 16,
         });
-        this._pinBtn = new St.Button({
+        const pinBtn = new St.Button({
             style_class: 'cusat-mun-pin-btn',
-            child: this._pinIcon,
-            reactive: true,
-            track_hover: true,
-            can_focus: true,
+            child: pinIcon,
+            reactive: interactive,
+            track_hover: interactive,
+            can_focus: interactive,
             y_align: Clutter.ActorAlign.START,
             accessible_name: 'Pin card to desktop',
         });
-        this._pinBtn.connect('clicked', () => {
-            this.setPinned(!this.state.pinned);
-        });
+        if (interactive) {
+            pinBtn.connect('clicked', () => {
+                this.setPinned(!this.state.pinned);
+            });
+        }
 
         header.add_child(logoWrap);
         header.add_child(titleBox);
-        header.add_child(this._pinBtn);
-        this._card.add_child(header);
+        header.add_child(pinBtn);
+        root.add_child(header);
 
-        this._card.add_child(new St.Widget({
+        root.add_child(new St.Widget({
             style_class: 'cusat-mun-divider',
             x_expand: true,
         }));
@@ -495,7 +509,7 @@ export default class CusatMunCountdownExtension extends Extension {
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._statusBadge = makeLabel({
+        const statusBadge = makeLabel({
             style_class: 'cusat-mun-status-badge',
             text: 'COUNTDOWN',
             y_align: Clutter.ActorAlign.CENTER,
@@ -506,21 +520,21 @@ export default class CusatMunCountdownExtension extends Extension {
             text: '22–24 JAN 2027',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        badgeRow.add_child(this._statusBadge);
+        badgeRow.add_child(statusBadge);
         badgeRow.add_child(dateSpacer);
         badgeRow.add_child(dateLabel);
-        this._card.add_child(badgeRow);
+        root.add_child(badgeRow);
 
         // Equal-width countdown tiles spanning the full card width
-        this._tilesRow = new St.BoxLayout({
+        const tilesRow = new St.BoxLayout({
             style_class: 'cusat-mun-tiles',
             orientation: Clutter.Orientation.HORIZONTAL,
             x_expand: true,
             x_align: Clutter.ActorAlign.FILL,
         });
-        this._tilesRow.layout_manager.homogeneous = true;
+        tilesRow.layout_manager.homogeneous = true;
 
-        this._tiles = [];
+        const tiles = [];
         for (const unit of ['DAYS', 'HRS', 'MIN', 'SEC']) {
             const tile = new St.BoxLayout({
                 style_class: 'cusat-mun-tile',
@@ -542,31 +556,31 @@ export default class CusatMunCountdownExtension extends Extension {
             });
             tile.add_child(digit);
             tile.add_child(lbl);
-            this._tilesRow.add_child(tile);
-            this._tiles.push(digit);
+            tilesRow.add_child(tile);
+            tiles.push(digit);
         }
-        this._card.add_child(this._tilesRow);
+        root.add_child(tilesRow);
 
         // Live / Concluded message box
-        this._messageBox = new St.BoxLayout({
+        const messageBox = new St.BoxLayout({
             style_class: 'cusat-mun-message-box',
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
             visible: false,
         });
-        this._messageTitle = makeLabel({
+        const messageTitle = makeLabel({
             style_class: 'cusat-mun-message-title',
             text: '',
             x_align: Clutter.ActorAlign.CENTER,
         });
-        this._messageSub = makeLabel({
+        const messageSub = makeLabel({
             style_class: 'cusat-mun-message-sub',
             text: '',
             x_align: Clutter.ActorAlign.CENTER,
         });
-        this._messageBox.add_child(this._messageTitle);
-        this._messageBox.add_child(this._messageSub);
-        this._card.add_child(this._messageBox);
+        messageBox.add_child(messageTitle);
+        messageBox.add_child(messageSub);
+        root.add_child(messageBox);
 
         // Full-width left-anchored progress bar
         const progressSection = new St.BoxLayout({
@@ -578,28 +592,25 @@ export default class CusatMunCountdownExtension extends Extension {
             orientation: Clutter.Orientation.HORIZONTAL,
             x_expand: true,
         });
-        this._progressLabel = makeLabel({
+        const progressLabel = makeLabel({
             style_class: 'cusat-mun-progress-label',
             text: 'ROAD TO CUSAT MUN',
             x_expand: true,
         });
-        this._progressPct = makeLabel({
+        const progressPct = makeLabel({
             style_class: 'cusat-mun-progress-pct',
             text: '0%',
         });
-        progressHeader.add_child(this._progressLabel);
-        progressHeader.add_child(this._progressPct);
+        progressHeader.add_child(progressLabel);
+        progressHeader.add_child(progressPct);
 
         const progBar = createProgressBar('cusat-mun-progress-track', 'cusat-mun-progress-fill');
-        this._progressTrack = progBar.track;
-        this._progressFill = progBar.fill;
-
         progressSection.add_child(progressHeader);
-        progressSection.add_child(this._progressTrack);
-        this._card.add_child(progressSection);
+        progressSection.add_child(progBar.track);
+        root.add_child(progressSection);
 
         // Built-in MUN Speech Timer / Stopwatch strip
-        this._timerBox = new St.BoxLayout({
+        const timerBox = new St.BoxLayout({
             style_class: 'cusat-mun-timer-box',
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
@@ -610,113 +621,110 @@ export default class CusatMunCountdownExtension extends Extension {
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._timerTitle = makeLabel({
+        const timerTitle = makeLabel({
             style_class: 'cusat-mun-timer-label',
             text: 'TIMER',
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._timerValue = makeLabel({
+        const timerValue = makeLabel({
             style_class: 'cusat-mun-timer-value',
             text: '00:00',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        timerRow.add_child(this._timerTitle);
-        timerRow.add_child(this._timerValue);
+        timerRow.add_child(timerTitle);
+        timerRow.add_child(timerValue);
 
         const timerBar = createProgressBar('cusat-mun-timer-track', 'cusat-mun-timer-fill');
-        this._timerTrack = timerBar.track;
-        this._timerFill = timerBar.fill;
+        timerBox.add_child(timerRow);
+        timerBox.add_child(timerBar.track);
+        root.add_child(timerBox);
 
-        this._timerBox.add_child(timerRow);
-        this._timerBox.add_child(this._timerTrack);
-        this._card.add_child(this._timerBox);
-
-        // Balanced footer row
+        // Balanced footer row with explicit flexible spacer
         const footerRow = new St.BoxLayout({
             style_class: 'cusat-mun-footer-row',
             orientation: Clutter.Orientation.HORIZONTAL,
             x_expand: true,
         });
-        this._footerLeft = makeLabel({
+        const footerLeft = makeLabel({
             style_class: 'cusat-mun-footer',
-            text: 'Opening · 22 Jan, 09:00 IST',
-            x_expand: true,
+            text: '22 Jan · 09:00 IST',
         });
+        const footerSpacer = new St.Widget({x_expand: true});
         const footerUrl = makeLabel({
             style_class: 'cusat-mun-footer-url',
             text: 'cusat-mun-2027.vercel.app',
         });
-        footerRow.add_child(this._footerLeft);
+        footerRow.add_child(footerLeft);
+        footerRow.add_child(footerSpacer);
         footerRow.add_child(footerUrl);
-        this._card.add_child(footerRow);
-    }
+        root.add_child(footerRow);
 
-    _attachCardToLayer(pinned) {
-        if (!this._card)
-            return;
-
-        if (pinned) {
-            if (this._cardInChrome) {
-                Main.layoutManager.removeChrome(this._card);
-                this._cardInChrome = false;
-            }
-            if (this._card.get_parent() !== Main.layoutManager._backgroundGroup) {
-                this._card.get_parent()?.remove_child(this._card);
-                Main.layoutManager._backgroundGroup.add_child(this._card);
-            }
-            this._card.reactive = false;
-            this._pinBtn.reactive = false;
-        } else {
-            if (this._card.get_parent() === Main.layoutManager._backgroundGroup)
-                Main.layoutManager._backgroundGroup.remove_child(this._card);
-            if (!this._cardInChrome) {
-                Main.layoutManager.addChrome(this._card, {
-                    affectsInputRegion: true,
-                    trackFullscreen: false,
-                });
-                this._cardInChrome = true;
-            }
-            this._card.reactive = true;
-            this._pinBtn.reactive = true;
-        }
+        return {
+            root,
+            pinBtn,
+            statusBadge,
+            tilesRow,
+            tiles,
+            messageBox,
+            messageTitle,
+            messageSub,
+            progressLabel,
+            progressPct,
+            progressTrack: progBar.track,
+            progressFill: progBar.fill,
+            timerBox,
+            timerTitle,
+            timerValue,
+            timerTrack: timerBar.track,
+            timerFill: timerBar.fill,
+            footerLeft,
+        };
     }
 
     _applyPinState(immediate = false) {
         this._cancelHoverHide();
-        if (!this._card || !this._pinBtn)
+        if (!this._desktopCard || !this._hoverCard)
             return;
 
-        this._card.remove_all_transitions();
+        this._hoverCard.root.remove_all_transitions();
+
+        for (const view of [this._desktopCard, this._hoverCard]) {
+            if (this.state.pinned) {
+                view.pinBtn.add_style_class_name('cusat-mun-pin-btn-active');
+                view.pinBtn.accessible_name = 'Unpin card from desktop';
+            } else {
+                view.pinBtn.remove_style_class_name('cusat-mun-pin-btn-active');
+                view.pinBtn.accessible_name = 'Pin card to desktop';
+            }
+        }
 
         if (this.state.pinned) {
-            this._pinBtn.add_style_class_name('cusat-mun-pin-btn-active');
-            this._pinBtn.accessible_name = 'Unpin card from desktop';
-            this._attachCardToLayer(true);
             this._hoverShown = false;
-            this._card.opacity = 255;
-            this._card.visible = true;
-            this._repositionCard();
+            this._hoverCard.root.opacity = 0;
+            this._hoverCard.root.visible = false;
+            this._desktopCard.root.opacity = 255;
+            this._desktopCard.root.visible = true;
+            this._repositionDesktopCard();
+            this._updateProgressBarsForView(this._desktopCard);
         } else {
-            this._pinBtn.remove_style_class_name('cusat-mun-pin-btn-active');
-            this._pinBtn.accessible_name = 'Pin card to desktop';
-            this._attachCardToLayer(false);
+            this._desktopCard.root.visible = false;
             if (immediate || !this._isAnyHovered()) {
                 this._hoverShown = false;
-                this._card.opacity = 0;
-                this._card.visible = false;
+                this._hoverCard.root.opacity = 0;
+                this._hoverCard.root.visible = false;
             } else {
                 this._showHoverCard();
             }
-            this._repositionCard();
+            this._repositionHoverCard();
         }
     }
 
     _isAnyHovered() {
         return Boolean(
             this._indicator?.hover ||
-            this._card?.hover ||
-            this._pinBtn?.hover
+            this._hoverCard?.root?.hover ||
+            this._hoverCard?.pinBtn?.hover
         );
     }
 
@@ -741,25 +749,26 @@ export default class CusatMunCountdownExtension extends Extension {
     }
 
     _showHoverCard() {
-        if (!this._card || this.state.pinned)
+        if (!this._hoverCard || this.state.pinned)
             return;
 
         this._cancelHoverHide();
-        this._card.remove_all_transitions();
-        this._card.visible = true;
-        this._repositionCard();
-        this._updateProgressBars();
+        const card = this._hoverCard.root;
+        card.remove_all_transitions();
+        card.visible = true;
+        this._repositionHoverCard();
+        this._updateProgressBarsForView(this._hoverCard);
 
         if (!this._hoverShown) {
             this._hoverShown = true;
-            this._card.opacity = 0;
-            this._card.ease({
+            card.opacity = 0;
+            card.ease({
                 opacity: 255,
                 duration: HOVER_ANIM_MS,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         } else {
-            this._card.opacity = 255;
+            card.opacity = 255;
         }
     }
 
@@ -774,50 +783,55 @@ export default class CusatMunCountdownExtension extends Extension {
     }
 
     _hideHoverCard(immediate = false) {
-        if (!this._card || this.state.pinned)
+        if (!this._hoverCard || this.state.pinned)
             return;
 
         this._cancelHoverHide();
-        this._card.remove_all_transitions();
+        const card = this._hoverCard.root;
+        card.remove_all_transitions();
         this._hoverShown = false;
 
-        if (immediate || !this._card.visible) {
-            this._card.opacity = 0;
-            this._card.visible = false;
+        if (immediate || !card.visible) {
+            card.opacity = 0;
+            card.visible = false;
             return;
         }
 
-        this._card.ease({
+        card.ease({
             opacity: 0,
             duration: HOVER_ANIM_MS,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
             onComplete: () => {
-                if (this._card && !this.state.pinned && !this._hoverShown)
-                    this._card.visible = false;
+                if (this._hoverCard && !this.state.pinned && !this._hoverShown)
+                    this._hoverCard.root.visible = false;
             },
         });
     }
 
-    _updateProgressBars() {
-        if (this._progressTrack && this._progressFill) {
-            const trackW = this._progressTrack.width > 0
-                ? this._progressTrack.width
-                : DEFAULT_PROGRESS_WIDTH;
-            const fillW = Math.round(Math.max(0, Math.min(1, this._lastProgressRatio)) * trackW);
-            this._progressFill.set_style(`width: ${fillW}px;`);
-        }
+    _updateProgressBarsForView(view) {
+        if (!view)
+            return;
 
-        if (this._timerTrack && this._timerFill) {
-            const trackW = this._timerTrack.width > 0
-                ? this._timerTrack.width
-                : DEFAULT_TIMER_WIDTH;
-            const fillW = Math.round(Math.max(0, Math.min(1, this._lastTimerRatio)) * trackW);
-            this._timerFill.set_style(`width: ${fillW}px;`);
-        }
+        const progW = view.progressTrack.width > 0
+            ? view.progressTrack.width
+            : DEFAULT_PROGRESS_WIDTH;
+        const progFillW = Math.round(Math.max(0, Math.min(1, this._lastProgressRatio)) * progW);
+        view.progressFill.set_style(`width: ${progFillW}px;`);
+
+        const timerW = view.timerTrack.width > 0
+            ? view.timerTrack.width
+            : DEFAULT_TIMER_WIDTH;
+        const timerFillW = Math.round(Math.max(0, Math.min(1, this._lastTimerRatio)) * timerW);
+        view.timerFill.set_style(`width: ${timerFillW}px;`);
     }
 
-    _repositionCard() {
-        if (!this._card)
+    _repositionAll() {
+        this._repositionDesktopCard();
+        this._repositionHoverCard();
+    }
+
+    _repositionDesktopCard() {
+        if (!this._desktopCard)
             return;
 
         const monitorIdx = Main.layoutManager.primaryIndex;
@@ -825,26 +839,11 @@ export default class CusatMunCountdownExtension extends Extension {
         if (!workArea)
             return;
 
-        const [, natW] = this._card.get_preferred_width(-1);
-        const [, natH] = this._card.get_preferred_height(natW);
-        const w = this._card.width > 0 ? this._card.width : (natW || 378);
-        const h = this._card.height > 0 ? this._card.height : (natH || 270);
-
-        if (!this.state.pinned && this._indicator) {
-            // Anchor floating hover peek directly beneath the top-bar pill
-            const [indX, indY] = this._indicator.get_transformed_position();
-            const indW = this._indicator.width || 0;
-            const indH = this._indicator.height || 0;
-            let x = indX + (indW / 2) - (w / 2);
-            let y = indY + indH + HOVER_GAP;
-
-            const minX = workArea.x + 12;
-            const maxX = workArea.x + workArea.width - w - 12;
-            x = Math.max(minX, Math.min(maxX, x));
-            y = Math.max(workArea.y + HOVER_GAP, y);
-            this._card.set_position(Math.round(x), Math.round(y));
-            return;
-        }
+        const card = this._desktopCard.root;
+        const [, natW] = card.get_preferred_width(-1);
+        const [, natH] = card.get_preferred_height(natW);
+        const w = card.width > 0 ? card.width : (natW || 394);
+        const h = card.height > 0 ? card.height : (natH || 270);
 
         let x = workArea.x + workArea.width - w - CARD_MARGIN;
         let y = workArea.y + CARD_MARGIN;
@@ -867,7 +866,33 @@ export default class CusatMunCountdownExtension extends Extension {
             break;
         }
 
-        this._card.set_position(Math.round(x), Math.round(y));
+        card.set_position(Math.round(x), Math.round(y));
+    }
+
+    _repositionHoverCard() {
+        if (!this._hoverCard || !this._indicator)
+            return;
+
+        const monitorIdx = Main.layoutManager.primaryIndex;
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIdx);
+        if (!workArea)
+            return;
+
+        const card = this._hoverCard.root;
+        const [, natW] = card.get_preferred_width(-1);
+        const w = card.width > 0 ? card.width : (natW || 394);
+
+        const [indX, indY] = this._indicator.get_transformed_position();
+        const indW = this._indicator.width || 0;
+        const indH = this._indicator.height || 0;
+        let x = indX + (indW / 2) - (w / 2);
+        let y = indY + indH + HOVER_GAP;
+
+        const minX = workArea.x + 12;
+        const maxX = workArea.x + workArea.width - w - 12;
+        x = Math.max(minX, Math.min(maxX, x));
+        y = Math.max(workArea.y + HOVER_GAP, y);
+        card.set_position(Math.round(x), Math.round(y));
     }
 
     _currentPreset() {
@@ -920,75 +945,77 @@ export default class CusatMunCountdownExtension extends Extension {
         };
     }
 
+    _updateCardView(view, conf, timerInfo) {
+        view.statusBadge.set_text(conf.badge);
+        if (conf.phase === 'live') {
+            view.statusBadge.add_style_class_name('cusat-mun-status-badge-live');
+            view.root.add_style_class_name('cusat-mun-card-live');
+        } else {
+            view.statusBadge.remove_style_class_name('cusat-mun-status-badge-live');
+            view.root.remove_style_class_name('cusat-mun-card-live');
+        }
+
+        if (conf.phase === 'upcoming') {
+            view.tilesRow.visible = true;
+            view.messageBox.visible = false;
+            view.tiles[0].set_text(pad2(conf.days));
+            view.tiles[1].set_text(pad2(conf.hours));
+            view.tiles[2].set_text(pad2(conf.minutes));
+            view.tiles[3].set_text(pad2(conf.seconds));
+        } else if (conf.phase === 'live') {
+            view.tilesRow.visible = false;
+            view.messageBox.visible = true;
+            view.messageTitle.set_text(`Day ${conf.dayNum} in Session`);
+            view.messageSub.set_text(`${conf.hoursLeft}h ${pad2(conf.minutesLeft)}m left in conference`);
+        } else {
+            view.tilesRow.visible = false;
+            view.messageBox.visible = true;
+            view.messageTitle.set_text('Conference Concluded');
+            const label = conf.daysSince === 1 ? '1 day ago' : `${conf.daysSince} days ago`;
+            view.messageSub.set_text(`Ended 24 January 2027 · ${label}`);
+        }
+
+        view.progressLabel.set_text(conf.progressLabel);
+        view.progressPct.set_text(`${Math.round(conf.progress * 100)}%`);
+        view.footerLeft.set_text(conf.footerLeft);
+
+        view.timerBox.visible = timerInfo.visible;
+        if (timerInfo.visible) {
+            view.timerTitle.set_text(`${timerInfo.presetLabel.toUpperCase()} · ${timerInfo.statusText.toUpperCase()}`);
+            view.timerValue.set_text(timerInfo.clockText);
+
+            view.timerBox.remove_style_class_name('cusat-mun-timer-box-paused');
+            view.timerBox.remove_style_class_name('cusat-mun-timer-box-done');
+            view.timerFill.remove_style_class_name('cusat-mun-timer-fill-done');
+
+            if (timerInfo.done) {
+                view.timerBox.add_style_class_name('cusat-mun-timer-box-done');
+                view.timerFill.add_style_class_name('cusat-mun-timer-fill-done');
+            } else if (timerInfo.paused) {
+                view.timerBox.add_style_class_name('cusat-mun-timer-box-paused');
+            }
+
+            view.timerTrack.visible = !timerInfo.isStopwatch;
+        }
+
+        this._updateProgressBarsForView(view);
+    }
+
     _tick() {
-        if (!this._card || !this._indicator)
+        if (!this._desktopCard || !this._hoverCard || !this._indicator)
             return;
 
         const nowMs = Date.now();
         const conf = computeConferenceState(nowMs);
         const timerInfo = this._computeTimerInfo(nowMs);
 
-        // Badge & card accent
-        this._statusBadge.set_text(conf.badge);
-        if (conf.phase === 'live') {
-            this._statusBadge.add_style_class_name('cusat-mun-status-badge-live');
-            this._card.add_style_class_name('cusat-mun-card-live');
-        } else {
-            this._statusBadge.remove_style_class_name('cusat-mun-status-badge-live');
-            this._card.remove_style_class_name('cusat-mun-card-live');
-        }
-
-        // Countdown tiles vs Live/Ended message
-        if (conf.phase === 'upcoming') {
-            this._tilesRow.visible = true;
-            this._messageBox.visible = false;
-            this._tiles[0].set_text(pad2(conf.days));
-            this._tiles[1].set_text(pad2(conf.hours));
-            this._tiles[2].set_text(pad2(conf.minutes));
-            this._tiles[3].set_text(pad2(conf.seconds));
-        } else if (conf.phase === 'live') {
-            this._tilesRow.visible = false;
-            this._messageBox.visible = true;
-            this._messageTitle.set_text(`Day ${conf.dayNum} in Session`);
-            this._messageSub.set_text(`${conf.hoursLeft}h ${pad2(conf.minutesLeft)}m left in conference`);
-        } else {
-            this._tilesRow.visible = false;
-            this._messageBox.visible = true;
-            this._messageTitle.set_text('Conference Concluded');
-            const label = conf.daysSince === 1 ? '1 day ago' : `${conf.daysSince} days ago`;
-            this._messageSub.set_text(`Ended 24 January 2027 · ${label}`);
-        }
-
-        // Progress bar & footer
-        this._progressLabel.set_text(conf.progressLabel);
-        this._progressPct.set_text(`${Math.round(conf.progress * 100)}%`);
-        this._footerLeft.set_text(conf.footerLeft);
         this._lastProgressRatio = conf.progress;
+        this._lastTimerRatio = timerInfo.visible
+            ? (timerInfo.done ? 1 : timerInfo.progress)
+            : 0;
 
-        // Built-in timer strip
-        this._timerBox.visible = timerInfo.visible;
-        if (timerInfo.visible) {
-            this._timerTitle.set_text(`${timerInfo.presetLabel.toUpperCase()} · ${timerInfo.statusText.toUpperCase()}`);
-            this._timerValue.set_text(timerInfo.clockText);
-
-            this._timerBox.remove_style_class_name('cusat-mun-timer-box-paused');
-            this._timerBox.remove_style_class_name('cusat-mun-timer-box-done');
-            this._timerFill.remove_style_class_name('cusat-mun-timer-fill-done');
-
-            if (timerInfo.done) {
-                this._timerBox.add_style_class_name('cusat-mun-timer-box-done');
-                this._timerFill.add_style_class_name('cusat-mun-timer-fill-done');
-            } else if (timerInfo.paused) {
-                this._timerBox.add_style_class_name('cusat-mun-timer-box-paused');
-            }
-
-            this._timerTrack.visible = !timerInfo.isStopwatch;
-            this._lastTimerRatio = timerInfo.done ? 1 : timerInfo.progress;
-        } else {
-            this._lastTimerRatio = 0;
-        }
-
-        this._updateProgressBars();
+        this._updateCardView(this._desktopCard, conf, timerInfo);
+        this._updateCardView(this._hoverCard, conf, timerInfo);
         this._indicator.updateView(conf, timerInfo, this.state);
     }
 
@@ -1008,7 +1035,7 @@ export default class CusatMunCountdownExtension extends Extension {
             this._timerLastTickMs = nowMs;
         }
         this._tick();
-        this._repositionCard();
+        this._repositionAll();
     }
 
     resetTimer() {
@@ -1018,7 +1045,7 @@ export default class CusatMunCountdownExtension extends Extension {
         this._timerElapsedMs = 0;
         this._timerLastTickMs = 0;
         this._tick();
-        this._repositionCard();
+        this._repositionAll();
     }
 
     selectPreset(presetId) {
@@ -1034,7 +1061,7 @@ export default class CusatMunCountdownExtension extends Extension {
             return;
         this.state.corner = cornerId;
         saveState(this.state);
-        this._repositionCard();
+        this._repositionDesktopCard();
         this._tick();
     }
 
