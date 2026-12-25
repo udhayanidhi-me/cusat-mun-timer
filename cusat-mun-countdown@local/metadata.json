@@ -1,0 +1,13 @@
+{
+  "uuid": "cusat-mun-countdown@local",
+  "name": "CUSAT MUN 2027 Countdown & Timer",
+  "description": "Native GNOME Shell home-screen countdown and MUN speech timer/stopwatch for CUSAT MUN 2027 (22-24 January 2027, Kochi, Kerala).",
+  "shell-version": [
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "version": 1,
+  "url": "https://cusat-mun-2027.vercel.app/"
+}

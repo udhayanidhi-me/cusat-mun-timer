@@ -1,0 +1,11 @@
+# Runtime / editor / OS junk
+state.json
+*.orig
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+__pycache__/
+node_modules/
+*.log
