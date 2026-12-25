@@ -19,13 +19,15 @@ assert.ok(Array.isArray(meta['shell-version']) && meta['shell-version'].includes
 const logo = fs.readFileSync(logoPath);
 assert.equal(logo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 
-// 3. Validate St CSS compatibility
+// 3. Validate St CSS compatibility (and prevent Pango letter-spacing truncation bug)
 const css = fs.readFileSync(cssPath, 'utf8');
-assert.equal(/backdrop-filter|display:\s*(flex|grid)|linear-gradient|\bgap:/i.test(css), false,
-    'stylesheet.css contains CSS unsupported by GNOME St');
+assert.equal(/backdrop-filter|display:\s*(flex|grid)|linear-gradient|\bgap:|letter-spacing/i.test(css), false,
+    'stylesheet.css contains CSS unsupported by GNOME St or prone to label truncation');
 
-// 4. Unit-test pure countdown and clock helpers
+// 4. Unit-test pure countdown and clock helpers + UI guards
 const src = fs.readFileSync(extPath, 'utf8');
+assert.ok(src.includes('Pango.EllipsizeMode.NONE'), 'labels must disable ellipsizing');
+assert.ok(src.includes('homogeneous = true'), 'countdown tiles must be equal width');
 const snippet = src.slice(src.indexOf('const SITE_URL'), src.indexOf('function loadState()'));
 const GLibStub = {
     build_filenamev: parts => parts.join('/'),

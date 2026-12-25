@@ -2,28 +2,37 @@
 
 .cusat-mun-card {
   background-gradient-direction: vertical;
-  background-gradient-start: rgba(15, 28, 14, 0.90);
-  background-gradient-end: rgba(24, 42, 20, 0.86);
-  border: 1px solid rgba(194, 138, 54, 0.68);
+  background-gradient-start: rgba(12, 23, 12, 0.90);
+  background-gradient-end: rgba(21, 37, 18, 0.87);
+  border: 1px solid rgba(218, 168, 84, 0.62);
   border-radius: 18px;
-  padding: 18px 20px 16px 20px;
-  width: 348px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
-  spacing: 12px;
+  padding: 18px 20px 15px 20px;
+  width: 336px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  spacing: 13px;
 }
 
 .cusat-mun-card-live {
   border: 1px solid rgba(236, 187, 110, 0.92);
-  box-shadow: 0 14px 38px rgba(194, 138, 54, 0.25);
+  box-shadow: 0 16px 42px rgba(194, 138, 54, 0.28);
 }
 
 .cusat-mun-header {
-  spacing: 12px;
+  spacing: 13px;
+}
+
+.cusat-mun-logo-wrap {
+  width: 50px;
+  height: 58px;
+  background-color: rgba(31, 51, 23, 0.55);
+  border: 1px solid rgba(218, 168, 84, 0.28);
+  border-radius: 11px;
+  padding: 4px;
 }
 
 .cusat-mun-logo {
-  width: 42px;
-  height: 52px;
+  width: 40px;
+  height: 48px;
   background-size: contain;
   background-repeat: no-repeat;
   background-position: center;
@@ -38,14 +47,13 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #ecbb6e;
-  letter-spacing: 1.4px;
 }
 
 .cusat-mun-title {
   font-family: "Noto Serif", serif;
   font-size: 20px;
   font-weight: 700;
-  color: #f0e2bc;
+  color: #f4ead0;
 }
 
 .cusat-mun-venue {
@@ -57,7 +65,7 @@
 
 .cusat-mun-divider {
   height: 1px;
-  background-color: rgba(194, 138, 54, 0.30);
+  background-color: rgba(218, 168, 84, 0.24);
 }
 
 .cusat-mun-badge-row {
@@ -66,26 +74,25 @@
 
 .cusat-mun-status-badge {
   background-color: rgba(194, 138, 54, 0.16);
-  border: 1px solid rgba(236, 187, 110, 0.42);
+  border: 1px solid rgba(236, 187, 110, 0.45);
   border-radius: 999px;
-  padding: 2px 9px;
+  padding: 3px 10px;
   font-family: "Inter", sans-serif;
   font-size: 9.5px;
   font-weight: 700;
   color: #ecbb6e;
-  letter-spacing: 0.9px;
 }
 
 .cusat-mun-status-badge-live {
-  background-color: rgba(143, 27, 27, 0.65);
-  border: 1px solid rgba(236, 187, 110, 0.72);
+  background-color: rgba(143, 27, 27, 0.72);
+  border: 1px solid rgba(236, 187, 110, 0.78);
   color: #fbf5e6;
 }
 
 .cusat-mun-date-text {
   font-family: "Inter", sans-serif;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: #e4ce9c;
 }
 
@@ -95,18 +102,17 @@
 
 .cusat-mun-tile {
   background-gradient-direction: vertical;
-  background-gradient-start: rgba(31, 51, 23, 0.95);
-  background-gradient-end: rgba(15, 28, 14, 0.95);
-  border: 1px solid rgba(236, 187, 110, 0.30);
-  border-radius: 10px;
-  padding: 9px 4px 7px 4px;
-  min-width: 71px;
-  spacing: 2px;
+  background-gradient-start: rgba(31, 51, 23, 0.94);
+  background-gradient-end: rgba(15, 28, 14, 0.94);
+  border: 1px solid rgba(236, 187, 110, 0.28);
+  border-radius: 11px;
+  padding: 11px 6px 9px 6px;
+  spacing: 3px;
 }
 
 .cusat-mun-digit {
   font-family: "JetBrainsMono Nerd Font", monospace;
-  font-size: 25px;
+  font-size: 26px;
   font-weight: 700;
   color: #ecbb6e;
 }
@@ -114,16 +120,15 @@
 .cusat-mun-unit {
   font-family: "Inter", sans-serif;
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: #9ab3a5;
-  letter-spacing: 1px;
 }
 
 .cusat-mun-message-box {
   background-color: rgba(31, 51, 23, 0.80);
-  border: 1px solid rgba(236, 187, 110, 0.32);
-  border-radius: 10px;
-  padding: 12px 14px;
+  border: 1px solid rgba(236, 187, 110, 0.34);
+  border-radius: 11px;
+  padding: 13px 14px;
   spacing: 3px;
 }
 
@@ -131,7 +136,7 @@
   font-family: "Noto Serif", serif;
   font-size: 16px;
   font-weight: 700;
-  color: #f0e2bc;
+  color: #f4ead0;
 }
 
 .cusat-mun-message-sub {
@@ -141,7 +146,7 @@
 }
 
 .cusat-mun-progress-section {
-  spacing: 5px;
+  spacing: 6px;
 }
 
 .cusat-mun-progress-label {
@@ -151,41 +156,49 @@
   color: #9ab3a5;
 }
 
+.cusat-mun-progress-pct {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ecbb6e;
+}
+
 .cusat-mun-progress-track {
-  height: 5px;
+  height: 6px;
   background-color: rgba(240, 226, 188, 0.14);
   border-radius: 999px;
 }
 
 .cusat-mun-progress-fill {
-  height: 5px;
-  background-color: #c28a36;
+  height: 6px;
+  background-gradient-direction: horizontal;
+  background-gradient-start: #c28a36;
+  background-gradient-end: #f0c975;
   border-radius: 999px;
 }
 
 .cusat-mun-timer-box {
   background-color: rgba(15, 28, 14, 0.88);
   border: 1px solid rgba(194, 138, 54, 0.45);
-  border-radius: 10px;
+  border-radius: 11px;
   padding: 9px 12px;
   spacing: 6px;
 }
 
 .cusat-mun-timer-box-paused {
-  border: 1px solid rgba(154, 179, 165, 0.45);
+  border: 1px solid rgba(154, 179, 165, 0.48);
 }
 
 .cusat-mun-timer-box-done {
-  background-color: rgba(110, 20, 20, 0.78);
-  border: 1px solid rgba(236, 187, 110, 0.75);
+  background-color: rgba(110, 20, 20, 0.80);
+  border: 1px solid rgba(236, 187, 110, 0.78);
 }
 
 .cusat-mun-timer-label {
   font-family: "Inter", sans-serif;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: #e4ce9c;
-  letter-spacing: 0.9px;
 }
 
 .cusat-mun-timer-value {
@@ -196,25 +209,41 @@
 }
 
 .cusat-mun-timer-track {
-  height: 3px;
+  height: 4px;
   background-color: rgba(240, 226, 188, 0.15);
   border-radius: 999px;
 }
 
 .cusat-mun-timer-fill {
-  height: 3px;
-  background-color: #ecbb6e;
+  height: 4px;
+  background-gradient-direction: horizontal;
+  background-gradient-start: #c28a36;
+  background-gradient-end: #f0c975;
   border-radius: 999px;
 }
 
 .cusat-mun-timer-fill-done {
-  background-color: #e05a5a;
+  background-gradient-direction: horizontal;
+  background-gradient-start: #d84b4b;
+  background-gradient-end: #f06e6e;
+}
+
+.cusat-mun-footer-row {
+  spacing: 8px;
 }
 
 .cusat-mun-footer {
   font-family: "Inter", sans-serif;
   font-size: 9.5px;
+  font-weight: 500;
   color: #7f9c8d;
+}
+
+.cusat-mun-footer-url {
+  font-family: "Inter", sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #b9a473;
 }
 
 /* Top-bar indicator */

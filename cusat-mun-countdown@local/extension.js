@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -19,8 +20,8 @@ const EVENT_END_MS = Date.parse(EVENT_END_ISO);
 const PROGRESS_START_MS = Date.parse(PROGRESS_START_ISO);
 const DAY_MS = 86400000;
 const CARD_MARGIN = 24;
-const PROGRESS_TRACK_WIDTH = 306;
-const TIMER_TRACK_WIDTH = 280;
+const DEFAULT_PROGRESS_WIDTH = 336;
+const DEFAULT_TIMER_WIDTH = 310;
 
 const STATE_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'cusat-mun-widget']);
 const STATE_PATH = GLib.build_filenamev([STATE_DIR, 'state.json']);
@@ -73,7 +74,8 @@ function computeConferenceState(nowMs) {
             minutes,
             seconds,
             progress,
-            progressLabel: 'Opening Ceremony · 22 Jan, 09:00 IST',
+            progressLabel: 'ROAD TO CUSAT MUN',
+            footerLeft: 'Opening · 22 Jan, 09:00 IST',
             panelText,
         };
     }
@@ -94,7 +96,8 @@ function computeConferenceState(nowMs) {
             hoursLeft: Math.floor(remaining / 3600000),
             minutesLeft: Math.floor((remaining % 3600000) / 60000),
             progress,
-            progressLabel: `Conference in session · Day ${dayNum} of 3`,
+            progressLabel: `DAY ${dayNum} OF 3 · IN SESSION`,
+            footerLeft: 'Closing · 24 Jan, 19:00 IST',
             panelText: `D${dayNum} LIVE · MUN`,
         };
     }
@@ -105,9 +108,36 @@ function computeConferenceState(nowMs) {
         badge: 'CONCLUDED',
         daysSince,
         progress: 1,
-        progressLabel: 'Thank you, delegates · Kochi 2027',
+        progressLabel: 'CONFERENCE COMPLETE',
+        footerLeft: 'Thank you, delegates',
         panelText: 'MUN 2027',
     };
+}
+
+function makeLabel(params) {
+    const label = new St.Label(params);
+    label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    label.clutter_text.line_wrap = false;
+    return label;
+}
+
+function createProgressBar(trackClass, fillClass) {
+    const track = new St.BoxLayout({
+        style_class: trackClass,
+        orientation: Clutter.Orientation.HORIZONTAL,
+        x_expand: true,
+        x_align: Clutter.ActorAlign.FILL,
+    });
+    const fill = new St.Widget({
+        style_class: fillClass,
+        x_expand: false,
+        x_align: Clutter.ActorAlign.START,
+        style: 'width: 0px;',
+    });
+    const spacer = new St.Widget({x_expand: true});
+    track.add_child(fill);
+    track.add_child(spacer);
+    return {track, fill};
 }
 
 function loadState() {
@@ -159,7 +189,7 @@ class CusatMunIndicator extends PanelMenu.Button {
             style_class: 'cusat-mun-panel-dot',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._label = new St.Label({
+        this._label = makeLabel({
             style_class: 'cusat-mun-panel-label',
             text: 'MUN',
             y_align: Clutter.ActorAlign.CENTER,
@@ -261,7 +291,9 @@ class CusatMunIndicator extends PanelMenu.Button {
             this._dot.remove_style_class_name('cusat-mun-panel-dot-live');
 
         this._timerStatusItem.label.set_text(`Timer (${timerInfo.presetLabel}): ${timerInfo.statusText}`);
-        this._startPauseItem.label.set_text(timerInfo.running ? 'Pause Timer' : (timerInfo.paused ? 'Resume Timer' : 'Start Timer'));
+        this._startPauseItem.label.set_text(
+            timerInfo.running ? 'Pause Timer' : (timerInfo.paused ? 'Resume Timer' : 'Start Timer')
+        );
 
         for (const [id, item] of this._presetItems.entries())
             item.setOrnament(id === extState.presetId ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
@@ -282,6 +314,8 @@ export default class CusatMunCountdownExtension extends Extension {
         this._timerDone = false;
         this._timerElapsedMs = 0;
         this._timerLastTickMs = 0;
+        this._lastProgressRatio = 0;
+        this._lastTimerRatio = 0;
 
         this._buildCard();
         this._indicator = new CusatMunIndicator(this);
@@ -295,14 +329,20 @@ export default class CusatMunCountdownExtension extends Extension {
 
         addSig(Main.layoutManager, 'monitors-changed', () => this._repositionCard());
         addSig(global.display, 'workareas-changed', () => this._repositionCard());
-        addSig(this._card, 'notify::width', () => this._repositionCard());
+        addSig(this._card, 'notify::width', () => {
+            this._repositionCard();
+            this._updateProgressBars();
+        });
         addSig(this._card, 'notify::height', () => this._repositionCard());
+        addSig(this._progressTrack, 'notify::width', () => this._updateProgressBars());
+        addSig(this._timerTrack, 'notify::width', () => this._updateProgressBars());
 
         this._tick();
         this._repositionCard();
         this._idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._idleId = 0;
             this._repositionCard();
+            this._updateProgressBars();
             return GLib.SOURCE_REMOVE;
         });
 
@@ -351,20 +391,26 @@ export default class CusatMunCountdownExtension extends Extension {
             visible: this.state.visible,
         });
 
-        // Header with official CUSAT gold crest + title
+        // Header with framed gold CUSAT crest + title
         const header = new St.BoxLayout({
             style_class: 'cusat-mun-header',
             orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        const logoWrap = new St.Bin({
+            style_class: 'cusat-mun-logo-wrap',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         const logoPath = GLib.build_filenamev([this.path, 'assets', 'cusat_logo_gold.png']);
         const logoUri = GLib.filename_to_uri(logoPath, null);
         const logo = new St.Widget({
             style_class: 'cusat-mun-logo',
             style: `background-image: url("${logoUri}");`,
-            y_align: Clutter.ActorAlign.CENTER,
         });
+        logoWrap.set_child(logo);
 
         const titleBox = new St.BoxLayout({
             style_class: 'cusat-mun-title-box',
@@ -373,20 +419,20 @@ export default class CusatMunCountdownExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
-        titleBox.add_child(new St.Label({
+        titleBox.add_child(makeLabel({
             style_class: 'cusat-mun-kicker',
-            text: 'KOCHI · KERALA',
+            text: 'KOCHI  ·  KERALA',
         }));
-        titleBox.add_child(new St.Label({
+        titleBox.add_child(makeLabel({
             style_class: 'cusat-mun-title',
             text: 'CUSAT MUN 2027',
         }));
-        titleBox.add_child(new St.Label({
+        titleBox.add_child(makeLabel({
             style_class: 'cusat-mun-venue',
             text: 'Cochin University of Science & Tech',
         }));
 
-        header.add_child(logo);
+        header.add_child(logoWrap);
         header.add_child(titleBox);
         this._card.add_child(header);
 
@@ -399,15 +445,16 @@ export default class CusatMunCountdownExtension extends Extension {
         const badgeRow = new St.BoxLayout({
             style_class: 'cusat-mun-badge-row',
             orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._statusBadge = new St.Label({
+        this._statusBadge = makeLabel({
             style_class: 'cusat-mun-status-badge',
             text: 'COUNTDOWN',
             y_align: Clutter.ActorAlign.CENTER,
         });
         const dateSpacer = new St.Widget({x_expand: true});
-        const dateLabel = new St.Label({
+        const dateLabel = makeLabel({
             style_class: 'cusat-mun-date-text',
             text: '22–24 JAN 2027',
             y_align: Clutter.ActorAlign.CENTER,
@@ -417,27 +464,33 @@ export default class CusatMunCountdownExtension extends Extension {
         badgeRow.add_child(dateLabel);
         this._card.add_child(badgeRow);
 
-        // Countdown tiles (shown before opening ceremony)
+        // Equal-width countdown tiles spanning the full card width
         this._tilesRow = new St.BoxLayout({
             style_class: 'cusat-mun-tiles',
             orientation: Clutter.Orientation.HORIZONTAL,
-            x_align: Clutter.ActorAlign.CENTER,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
         });
+        this._tilesRow.layout_manager.homogeneous = true;
+
         this._tiles = [];
         for (const unit of ['DAYS', 'HRS', 'MIN', 'SEC']) {
             const tile = new St.BoxLayout({
                 style_class: 'cusat-mun-tile',
                 orientation: Clutter.Orientation.VERTICAL,
-                x_align: Clutter.ActorAlign.CENTER,
+                x_expand: true,
+                x_align: Clutter.ActorAlign.FILL,
             });
-            const digit = new St.Label({
+            const digit = makeLabel({
                 style_class: 'cusat-mun-digit',
                 text: '00',
+                x_expand: true,
                 x_align: Clutter.ActorAlign.CENTER,
             });
-            const lbl = new St.Label({
+            const lbl = makeLabel({
                 style_class: 'cusat-mun-unit',
                 text: unit,
+                x_expand: true,
                 x_align: Clutter.ActorAlign.CENTER,
             });
             tile.add_child(digit);
@@ -447,18 +500,19 @@ export default class CusatMunCountdownExtension extends Extension {
         }
         this._card.add_child(this._tilesRow);
 
-        // Live / Concluded message box (hidden during upcoming countdown)
+        // Live / Concluded message box
         this._messageBox = new St.BoxLayout({
             style_class: 'cusat-mun-message-box',
             orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
             visible: false,
         });
-        this._messageTitle = new St.Label({
+        this._messageTitle = makeLabel({
             style_class: 'cusat-mun-message-title',
             text: '',
             x_align: Clutter.ActorAlign.CENTER,
         });
-        this._messageSub = new St.Label({
+        this._messageSub = makeLabel({
             style_class: 'cusat-mun-message-sub',
             text: '',
             x_align: Clutter.ActorAlign.CENTER,
@@ -467,59 +521,55 @@ export default class CusatMunCountdownExtension extends Extension {
         this._messageBox.add_child(this._messageSub);
         this._card.add_child(this._messageBox);
 
-        // Progress bar
+        // Full-width left-anchored progress bar
         const progressSection = new St.BoxLayout({
             style_class: 'cusat-mun-progress-section',
             orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
         });
         const progressHeader = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
-        });
-        this._progressLabel = new St.Label({
-            style_class: 'cusat-mun-progress-label',
-            text: 'Opening Ceremony · 22 Jan, 09:00 IST',
             x_expand: true,
         });
-        this._progressPct = new St.Label({
+        this._progressLabel = makeLabel({
             style_class: 'cusat-mun-progress-label',
+            text: 'ROAD TO CUSAT MUN',
+            x_expand: true,
+        });
+        this._progressPct = makeLabel({
+            style_class: 'cusat-mun-progress-pct',
             text: '0%',
         });
         progressHeader.add_child(this._progressLabel);
         progressHeader.add_child(this._progressPct);
 
-        const progressTrack = new St.Bin({
-            style_class: 'cusat-mun-progress-track',
-            x_align: Clutter.ActorAlign.START,
-            style: `width: ${PROGRESS_TRACK_WIDTH}px;`,
-        });
-        this._progressFill = new St.Widget({
-            style_class: 'cusat-mun-progress-fill',
-            x_align: Clutter.ActorAlign.START,
-            style: 'width: 0px;',
-        });
-        progressTrack.set_child(this._progressFill);
+        const progBar = createProgressBar('cusat-mun-progress-track', 'cusat-mun-progress-fill');
+        this._progressTrack = progBar.track;
+        this._progressFill = progBar.fill;
 
         progressSection.add_child(progressHeader);
-        progressSection.add_child(progressTrack);
+        progressSection.add_child(this._progressTrack);
         this._card.add_child(progressSection);
 
-        // Built-in MUN Speech Timer / Stopwatch strip (shown when started or paused)
+        // Built-in MUN Speech Timer / Stopwatch strip
         this._timerBox = new St.BoxLayout({
             style_class: 'cusat-mun-timer-box',
             orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
             visible: false,
         });
         const timerRow = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._timerTitle = new St.Label({
+        this._timerTitle = makeLabel({
             style_class: 'cusat-mun-timer-label',
             text: 'TIMER',
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._timerValue = new St.Label({
+        this._timerValue = makeLabel({
             style_class: 'cusat-mun-timer-value',
             text: '00:00',
             y_align: Clutter.ActorAlign.CENTER,
@@ -527,32 +577,53 @@ export default class CusatMunCountdownExtension extends Extension {
         timerRow.add_child(this._timerTitle);
         timerRow.add_child(this._timerValue);
 
-        this._timerTrack = new St.Bin({
-            style_class: 'cusat-mun-timer-track',
-            x_align: Clutter.ActorAlign.START,
-            style: `width: ${TIMER_TRACK_WIDTH}px;`,
-        });
-        this._timerFill = new St.Widget({
-            style_class: 'cusat-mun-timer-fill',
-            x_align: Clutter.ActorAlign.START,
-            style: 'width: 0px;',
-        });
-        this._timerTrack.set_child(this._timerFill);
+        const timerBar = createProgressBar('cusat-mun-timer-track', 'cusat-mun-timer-fill');
+        this._timerTrack = timerBar.track;
+        this._timerFill = timerBar.fill;
 
         this._timerBox.add_child(timerRow);
         this._timerBox.add_child(this._timerTrack);
         this._card.add_child(this._timerBox);
 
-        // Subtle footer
-        const footer = new St.Label({
-            style_class: 'cusat-mun-footer',
-            text: 'cusat-mun-2027.vercel.app',
-            x_align: Clutter.ActorAlign.CENTER,
+        // Balanced footer row
+        const footerRow = new St.BoxLayout({
+            style_class: 'cusat-mun-footer-row',
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
         });
-        this._card.add_child(footer);
+        this._footerLeft = makeLabel({
+            style_class: 'cusat-mun-footer',
+            text: 'Opening · 22 Jan, 09:00 IST',
+            x_expand: true,
+        });
+        const footerUrl = makeLabel({
+            style_class: 'cusat-mun-footer-url',
+            text: 'cusat-mun-2027.vercel.app',
+        });
+        footerRow.add_child(this._footerLeft);
+        footerRow.add_child(footerUrl);
+        this._card.add_child(footerRow);
 
         // Mount directly on wallpaper layer (behind all windows, above wallpaper)
         Main.layoutManager._backgroundGroup.add_child(this._card);
+    }
+
+    _updateProgressBars() {
+        if (this._progressTrack && this._progressFill) {
+            const trackW = this._progressTrack.width > 0
+                ? this._progressTrack.width
+                : DEFAULT_PROGRESS_WIDTH;
+            const fillW = Math.round(Math.max(0, Math.min(1, this._lastProgressRatio)) * trackW);
+            this._progressFill.set_style(`width: ${fillW}px;`);
+        }
+
+        if (this._timerTrack && this._timerFill) {
+            const trackW = this._timerTrack.width > 0
+                ? this._timerTrack.width
+                : DEFAULT_TIMER_WIDTH;
+            const fillW = Math.round(Math.max(0, Math.min(1, this._lastTimerRatio)) * trackW);
+            this._timerFill.set_style(`width: ${fillW}px;`);
+        }
     }
 
     _repositionCard() {
@@ -566,8 +637,8 @@ export default class CusatMunCountdownExtension extends Extension {
 
         const [, natW] = this._card.get_preferred_width(-1);
         const [, natH] = this._card.get_preferred_height(natW);
-        const w = this._card.width > 0 ? this._card.width : (natW || 348);
-        const h = this._card.height > 0 ? this._card.height : (natH || 260);
+        const w = this._card.width > 0 ? this._card.width : (natW || 378);
+        const h = this._card.height > 0 ? this._card.height : (natH || 270);
 
         let x = workArea.x + workArea.width - w - CARD_MARGIN;
         let y = workArea.y + CARD_MARGIN;
@@ -682,11 +753,11 @@ export default class CusatMunCountdownExtension extends Extension {
             this._messageSub.set_text(`Ended 24 January 2027 · ${label}`);
         }
 
-        // Progress bar
+        // Progress bar & footer
         this._progressLabel.set_text(conf.progressLabel);
         this._progressPct.set_text(`${Math.round(conf.progress * 100)}%`);
-        const fillW = Math.round(conf.progress * PROGRESS_TRACK_WIDTH);
-        this._progressFill.set_style(`width: ${fillW}px;`);
+        this._footerLeft.set_text(conf.footerLeft);
+        this._lastProgressRatio = conf.progress;
 
         // Built-in timer strip
         this._timerBox.visible = timerInfo.visible;
@@ -706,10 +777,12 @@ export default class CusatMunCountdownExtension extends Extension {
             }
 
             this._timerTrack.visible = !timerInfo.isStopwatch;
-            const timerFillW = Math.round((timerInfo.done ? 1 : timerInfo.progress) * TIMER_TRACK_WIDTH);
-            this._timerFill.set_style(`width: ${timerFillW}px;`);
+            this._lastTimerRatio = timerInfo.done ? 1 : timerInfo.progress;
+        } else {
+            this._lastTimerRatio = 0;
         }
 
+        this._updateProgressBars();
         this._indicator.updateView(conf, timerInfo, this.state);
     }
 
