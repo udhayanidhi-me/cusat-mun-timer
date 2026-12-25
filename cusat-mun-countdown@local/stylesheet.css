@@ -2,13 +2,13 @@
 
 .cusat-mun-card {
   background-gradient-direction: vertical;
-  background-gradient-start: rgba(12, 23, 12, 0.90);
-  background-gradient-end: rgba(21, 37, 18, 0.87);
+  background-gradient-start: rgba(12, 23, 12, 0.92);
+  background-gradient-end: rgba(21, 37, 18, 0.90);
   border: 1px solid rgba(218, 168, 84, 0.62);
   border-radius: 18px;
   padding: 18px 20px 15px 20px;
-  width: 336px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  width: 352px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.58);
   spacing: 13px;
 }
 
@@ -18,7 +18,7 @@
 }
 
 .cusat-mun-header {
-  spacing: 13px;
+  spacing: 12px;
 }
 
 .cusat-mun-logo-wrap {
@@ -51,16 +51,44 @@
 
 .cusat-mun-title {
   font-family: "Noto Serif", serif;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   color: #f4ead0;
 }
 
 .cusat-mun-venue {
   font-family: "Inter", sans-serif;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   color: #9ab3a5;
+}
+
+.cusat-mun-pin-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background-color: rgba(31, 51, 23, 0.72);
+  border: 1px solid rgba(218, 168, 84, 0.32);
+  color: #c9b990;
+  padding: 5px;
+  transition-duration: 150ms;
+}
+
+.cusat-mun-pin-btn:hover {
+  background-color: rgba(194, 138, 54, 0.26);
+  border: 1px solid rgba(236, 187, 110, 0.72);
+  color: #fbf5e6;
+}
+
+.cusat-mun-pin-btn-active {
+  background-color: rgba(194, 138, 54, 0.90);
+  border: 1px solid #f0c975;
+  color: #0f1c0e;
+}
+
+.cusat-mun-pin-btn-active:hover {
+  background-color: #ecbb6e;
+  color: #0f1c0e;
 }
 
 .cusat-mun-divider {

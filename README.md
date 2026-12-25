@@ -7,7 +7,9 @@ A native **GNOME Shell 48–51 (Wayland & X11)** home-screen desktop widget and 
 
 ## Features
 
-- **Native desktop widget** mounted on GNOME Shell's wallpaper layer (`Main.layoutManager._backgroundGroup`) — sits behind all windows, never steals focus, and survives Overview / `Super+D`.
+- **Compact top-bar pill (`27d · CUSAT MUN`) with Hover Peek & Pin to Desktop:**
+  - **Unpinned (default):** Hover over `27d · CUSAT MUN` on the top bar to smoothly reveal the card right below it; moving away hides it automatically.
+  - **Pinned:** Click the **Pin icon** on the card header (or toggle **Pin Card to Desktop** in the top-bar menu) to keep it mounted permanently on GNOME Shell's wallpaper layer (`Main.layoutManager._backgroundGroup`) behind all windows.
 - **Automatic conference phases:**
   - **Upcoming:** Live `DAYS · HRS · MIN · SEC` countdown tiles with progress bar toward the opening ceremony.
   - **22–24 Jan 2027:** Switches to a `DAY 1 / DAY 2 / DAY 3 · LIVE` badge with remaining conference time.

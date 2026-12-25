@@ -42,18 +42,19 @@ assert.equal(upcoming.days, 27);
 assert.equal(upcoming.hours, 17);
 assert.equal(upcoming.minutes, 0);
 assert.equal(upcoming.seconds, 0);
-assert.equal(upcoming.panelText, '27d · MUN');
+assert.equal(upcoming.panelText, '27d · CUSAT MUN');
 
 const almostOpen = computeConferenceState(Date.parse('2027-01-22T08:59:59+05:30'));
 assert.equal(almostOpen.phase, 'upcoming');
 assert.equal(almostOpen.days, 0);
 assert.equal(almostOpen.seconds, 1);
-assert.equal(almostOpen.panelText, '00:00 · MUN');
+assert.equal(almostOpen.panelText, '00:00 · CUSAT MUN');
 
 const day1 = computeConferenceState(Date.parse('2027-01-22T10:30:00+05:30'));
 assert.equal(day1.phase, 'live');
 assert.equal(day1.dayNum, 1);
 assert.equal(day1.badge, 'DAY 1 · LIVE');
+assert.equal(day1.panelText, 'D1 · CUSAT MUN');
 
 const day2 = computeConferenceState(Date.parse('2027-01-23T00:05:00+05:30'));
 assert.equal(day2.phase, 'live');
@@ -67,6 +68,7 @@ const ended = computeConferenceState(Date.parse('2027-01-26T20:00:00+05:30'));
 assert.equal(ended.phase, 'ended');
 assert.equal(ended.daysSince, 2);
 assert.equal(ended.badge, 'CONCLUDED');
+assert.equal(ended.panelText, 'CUSAT MUN');
 
 assert.equal(formatClock(45), '00:45');
 assert.equal(formatClock(90), '01:30');

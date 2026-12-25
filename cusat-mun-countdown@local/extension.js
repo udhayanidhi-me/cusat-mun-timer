@@ -20,8 +20,11 @@ const EVENT_END_MS = Date.parse(EVENT_END_ISO);
 const PROGRESS_START_MS = Date.parse(PROGRESS_START_ISO);
 const DAY_MS = 86400000;
 const CARD_MARGIN = 24;
-const DEFAULT_PROGRESS_WIDTH = 336;
-const DEFAULT_TIMER_WIDTH = 310;
+const HOVER_GAP = 8;
+const HOVER_HIDE_DELAY_MS = 220;
+const HOVER_ANIM_MS = 160;
+const DEFAULT_PROGRESS_WIDTH = 352;
+const DEFAULT_TIMER_WIDTH = 326;
 
 const STATE_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'cusat-mun-widget']);
 const STATE_PATH = GLib.build_filenamev([STATE_DIR, 'state.json']);
@@ -64,7 +67,9 @@ function computeConferenceState(nowMs) {
         const seconds = Math.floor((diff % 60000) / 1000);
         const span = Math.max(1, EVENT_START_MS - PROGRESS_START_MS);
         const progress = Math.max(0, Math.min(1, (nowMs - PROGRESS_START_MS) / span));
-        const panelText = days > 0 ? `${days}d · MUN` : `${pad2(hours)}:${pad2(minutes)} · MUN`;
+        const panelText = days > 0
+            ? `${days}d · CUSAT MUN`
+            : `${pad2(hours)}:${pad2(minutes)} · CUSAT MUN`;
 
         return {
             phase: 'upcoming',
@@ -98,7 +103,7 @@ function computeConferenceState(nowMs) {
             progress,
             progressLabel: `DAY ${dayNum} OF 3 · IN SESSION`,
             footerLeft: 'Closing · 24 Jan, 19:00 IST',
-            panelText: `D${dayNum} LIVE · MUN`,
+            panelText: `D${dayNum} · CUSAT MUN`,
         };
     }
 
@@ -110,7 +115,7 @@ function computeConferenceState(nowMs) {
         progress: 1,
         progressLabel: 'CONFERENCE COMPLETE',
         footerLeft: 'Thank you, delegates',
-        panelText: 'MUN 2027',
+        panelText: 'CUSAT MUN',
     };
 }
 
@@ -143,7 +148,7 @@ function createProgressBar(trackClass, fillClass) {
 function loadState() {
     const defaults = {
         corner: 'top-right',
-        visible: true,
+        pinned: false,
         presetId: '90s',
     };
     try {
@@ -152,9 +157,12 @@ function loadState() {
             return defaults;
         const parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes));
         if (parsed && typeof parsed === 'object') {
+            const pinned = typeof parsed.pinned === 'boolean'
+                ? parsed.pinned
+                : defaults.pinned;
             return {
                 corner: CORNERS.some(c => c.id === parsed.corner) ? parsed.corner : defaults.corner,
-                visible: typeof parsed.visible === 'boolean' ? parsed.visible : defaults.visible,
+                pinned,
                 presetId: TIMER_PRESETS.some(p => p.id === parsed.presetId) ? parsed.presetId : defaults.presetId,
             };
         }
@@ -176,8 +184,9 @@ function saveState(state) {
 const CusatMunIndicator = GObject.registerClass(
 class CusatMunIndicator extends PanelMenu.Button {
     _init(controller) {
-        super._init(0.0, 'CUSAT MUN 2027');
+        super._init(0.5, 'CUSAT MUN 2027');
         this._controller = controller;
+        this.track_hover = true;
 
         const box = new St.BoxLayout({
             style_class: 'cusat-mun-panel-box',
@@ -191,7 +200,7 @@ class CusatMunIndicator extends PanelMenu.Button {
         });
         this._label = makeLabel({
             style_class: 'cusat-mun-panel-label',
-            text: 'MUN',
+            text: 'CUSAT MUN',
             y_align: Clutter.ActorAlign.CENTER,
         });
 
@@ -208,6 +217,29 @@ class CusatMunIndicator extends PanelMenu.Button {
             can_focus: false,
         });
         this.menu.addMenuItem(headerItem);
+
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        this._pinItem = new PopupMenu.PopupSwitchMenuItem(
+            'Pin Card to Desktop',
+            this._controller.state.pinned
+        );
+        this._pinItem.connect('toggled', (_item, active) => {
+            this._controller.setPinned(active);
+        });
+        this.menu.addMenuItem(this._pinItem);
+
+        this._cornerSubmenu = new PopupMenu.PopupSubMenuMenuItem('Pinned Position');
+        this._cornerItems = new Map();
+        for (const corner of CORNERS) {
+            const item = new PopupMenu.PopupMenuItem(corner.label);
+            item.connect('activate', () => {
+                this._controller.setCorner(corner.id);
+            });
+            this._cornerSubmenu.menu.addMenuItem(item);
+            this._cornerItems.set(corner.id, item);
+        }
+        this.menu.addMenuItem(this._cornerSubmenu);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -240,29 +272,6 @@ class CusatMunIndicator extends PanelMenu.Button {
             this._presetItems.set(preset.id, item);
         }
         this.menu.addMenuItem(this._presetSubmenu);
-
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-        this._visibilityItem = new PopupMenu.PopupSwitchMenuItem(
-            'Show Desktop Card',
-            this._controller.state.visible
-        );
-        this._visibilityItem.connect('toggled', (_item, active) => {
-            this._controller.setCardVisible(active);
-        });
-        this.menu.addMenuItem(this._visibilityItem);
-
-        this._cornerSubmenu = new PopupMenu.PopupSubMenuMenuItem('Card Position');
-        this._cornerItems = new Map();
-        for (const corner of CORNERS) {
-            const item = new PopupMenu.PopupMenuItem(corner.label);
-            item.connect('activate', () => {
-                this._controller.setCorner(corner.id);
-            });
-            this._cornerSubmenu.menu.addMenuItem(item);
-            this._cornerItems.set(corner.id, item);
-        }
-        this.menu.addMenuItem(this._cornerSubmenu);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -301,8 +310,8 @@ class CusatMunIndicator extends PanelMenu.Button {
         for (const [id, item] of this._cornerItems.entries())
             item.setOrnament(id === extState.corner ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
 
-        if (this._visibilityItem.state !== extState.visible)
-            this._visibilityItem.setToggleState(extState.visible);
+        if (this._pinItem.state !== extState.pinned)
+            this._pinItem.setToggleState(extState.pinned);
     }
 });
 
@@ -316,6 +325,9 @@ export default class CusatMunCountdownExtension extends Extension {
         this._timerLastTickMs = 0;
         this._lastProgressRatio = 0;
         this._lastTimerRatio = 0;
+        this._cardInChrome = false;
+        this._hoverHideId = 0;
+        this._hoverShown = false;
 
         this._buildCard();
         this._indicator = new CusatMunIndicator(this);
@@ -337,8 +349,17 @@ export default class CusatMunCountdownExtension extends Extension {
         addSig(this._progressTrack, 'notify::width', () => this._updateProgressBars());
         addSig(this._timerTrack, 'notify::width', () => this._updateProgressBars());
 
+        // Hover-to-show peek logic (when unpinned)
+        addSig(this._indicator, 'notify::hover', () => this._onHoverChanged());
+        addSig(this._card, 'notify::hover', () => this._onHoverChanged());
+        addSig(this._pinBtn, 'notify::hover', () => this._onHoverChanged());
+        addSig(this._indicator.menu, 'open-state-changed', (_menu, isOpen) => {
+            if (isOpen && !this.state.pinned)
+                this._hideHoverCard(true);
+        });
+
+        this._applyPinState(true);
         this._tick();
-        this._repositionCard();
         this._idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._idleId = 0;
             this._repositionCard();
@@ -353,6 +374,7 @@ export default class CusatMunCountdownExtension extends Extension {
     }
 
     disable() {
+        this._cancelHoverHide();
         if (this._timeoutId) {
             GLib.source_remove(this._timeoutId);
             this._timeoutId = 0;
@@ -376,9 +398,15 @@ export default class CusatMunCountdownExtension extends Extension {
             this._indicator = null;
         }
         if (this._card) {
+            if (this._cardInChrome) {
+                Main.layoutManager.removeChrome(this._card);
+                this._cardInChrome = false;
+            }
             this._card.destroy();
             this._card = null;
         }
+        this._pinBtn = null;
+        this._pinIcon = null;
         this._tiles = null;
     }
 
@@ -386,12 +414,13 @@ export default class CusatMunCountdownExtension extends Extension {
         this._card = new St.BoxLayout({
             style_class: 'cusat-mun-card',
             orientation: Clutter.Orientation.VERTICAL,
-            reactive: false,
+            reactive: true,
+            track_hover: true,
             can_focus: false,
-            visible: this.state.visible,
+            visible: false,
         });
 
-        // Header with framed gold CUSAT crest + title
+        // Header with framed gold CUSAT crest, title, and Pin button
         const header = new St.BoxLayout({
             style_class: 'cusat-mun-header',
             orientation: Clutter.Orientation.HORIZONTAL,
@@ -432,8 +461,26 @@ export default class CusatMunCountdownExtension extends Extension {
             text: 'Cochin University of Science & Tech',
         }));
 
+        this._pinIcon = new St.Icon({
+            icon_name: 'view-pin-symbolic',
+            icon_size: 16,
+        });
+        this._pinBtn = new St.Button({
+            style_class: 'cusat-mun-pin-btn',
+            child: this._pinIcon,
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.START,
+            accessible_name: 'Pin card to desktop',
+        });
+        this._pinBtn.connect('clicked', () => {
+            this.setPinned(!this.state.pinned);
+        });
+
         header.add_child(logoWrap);
         header.add_child(titleBox);
+        header.add_child(this._pinBtn);
         this._card.add_child(header);
 
         this._card.add_child(new St.Widget({
@@ -603,9 +650,152 @@ export default class CusatMunCountdownExtension extends Extension {
         footerRow.add_child(this._footerLeft);
         footerRow.add_child(footerUrl);
         this._card.add_child(footerRow);
+    }
 
-        // Mount directly on wallpaper layer (behind all windows, above wallpaper)
-        Main.layoutManager._backgroundGroup.add_child(this._card);
+    _attachCardToLayer(pinned) {
+        if (!this._card)
+            return;
+
+        if (pinned) {
+            if (this._cardInChrome) {
+                Main.layoutManager.removeChrome(this._card);
+                this._cardInChrome = false;
+            }
+            if (this._card.get_parent() !== Main.layoutManager._backgroundGroup) {
+                this._card.get_parent()?.remove_child(this._card);
+                Main.layoutManager._backgroundGroup.add_child(this._card);
+            }
+            this._card.reactive = false;
+            this._pinBtn.reactive = false;
+        } else {
+            if (this._card.get_parent() === Main.layoutManager._backgroundGroup)
+                Main.layoutManager._backgroundGroup.remove_child(this._card);
+            if (!this._cardInChrome) {
+                Main.layoutManager.addChrome(this._card, {
+                    affectsInputRegion: true,
+                    trackFullscreen: false,
+                });
+                this._cardInChrome = true;
+            }
+            this._card.reactive = true;
+            this._pinBtn.reactive = true;
+        }
+    }
+
+    _applyPinState(immediate = false) {
+        this._cancelHoverHide();
+        if (!this._card || !this._pinBtn)
+            return;
+
+        this._card.remove_all_transitions();
+
+        if (this.state.pinned) {
+            this._pinBtn.add_style_class_name('cusat-mun-pin-btn-active');
+            this._pinBtn.accessible_name = 'Unpin card from desktop';
+            this._attachCardToLayer(true);
+            this._hoverShown = false;
+            this._card.opacity = 255;
+            this._card.visible = true;
+            this._repositionCard();
+        } else {
+            this._pinBtn.remove_style_class_name('cusat-mun-pin-btn-active');
+            this._pinBtn.accessible_name = 'Pin card to desktop';
+            this._attachCardToLayer(false);
+            if (immediate || !this._isAnyHovered()) {
+                this._hoverShown = false;
+                this._card.opacity = 0;
+                this._card.visible = false;
+            } else {
+                this._showHoverCard();
+            }
+            this._repositionCard();
+        }
+    }
+
+    _isAnyHovered() {
+        return Boolean(
+            this._indicator?.hover ||
+            this._card?.hover ||
+            this._pinBtn?.hover
+        );
+    }
+
+    _cancelHoverHide() {
+        if (this._hoverHideId) {
+            GLib.source_remove(this._hoverHideId);
+            this._hoverHideId = 0;
+        }
+    }
+
+    _onHoverChanged() {
+        if (this.state.pinned)
+            return;
+
+        if (this._isAnyHovered()) {
+            this._cancelHoverHide();
+            if (!this._indicator?.menu?.isOpen)
+                this._showHoverCard();
+        } else {
+            this._scheduleHoverHide();
+        }
+    }
+
+    _showHoverCard() {
+        if (!this._card || this.state.pinned)
+            return;
+
+        this._cancelHoverHide();
+        this._card.remove_all_transitions();
+        this._card.visible = true;
+        this._repositionCard();
+        this._updateProgressBars();
+
+        if (!this._hoverShown) {
+            this._hoverShown = true;
+            this._card.opacity = 0;
+            this._card.ease({
+                opacity: 255,
+                duration: HOVER_ANIM_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        } else {
+            this._card.opacity = 255;
+        }
+    }
+
+    _scheduleHoverHide() {
+        this._cancelHoverHide();
+        this._hoverHideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOVER_HIDE_DELAY_MS, () => {
+            this._hoverHideId = 0;
+            if (!this.state.pinned && !this._isAnyHovered())
+                this._hideHoverCard(false);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _hideHoverCard(immediate = false) {
+        if (!this._card || this.state.pinned)
+            return;
+
+        this._cancelHoverHide();
+        this._card.remove_all_transitions();
+        this._hoverShown = false;
+
+        if (immediate || !this._card.visible) {
+            this._card.opacity = 0;
+            this._card.visible = false;
+            return;
+        }
+
+        this._card.ease({
+            opacity: 0,
+            duration: HOVER_ANIM_MS,
+            mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            onComplete: () => {
+                if (this._card && !this.state.pinned && !this._hoverShown)
+                    this._card.visible = false;
+            },
+        });
     }
 
     _updateProgressBars() {
@@ -639,6 +829,22 @@ export default class CusatMunCountdownExtension extends Extension {
         const [, natH] = this._card.get_preferred_height(natW);
         const w = this._card.width > 0 ? this._card.width : (natW || 378);
         const h = this._card.height > 0 ? this._card.height : (natH || 270);
+
+        if (!this.state.pinned && this._indicator) {
+            // Anchor floating hover peek directly beneath the top-bar pill
+            const [indX, indY] = this._indicator.get_transformed_position();
+            const indW = this._indicator.width || 0;
+            const indH = this._indicator.height || 0;
+            let x = indX + (indW / 2) - (w / 2);
+            let y = indY + indH + HOVER_GAP;
+
+            const minX = workArea.x + 12;
+            const maxX = workArea.x + workArea.width - w - 12;
+            x = Math.max(minX, Math.min(maxX, x));
+            y = Math.max(workArea.y + HOVER_GAP, y);
+            this._card.set_position(Math.round(x), Math.round(y));
+            return;
+        }
 
         let x = workArea.x + workArea.width - w - CARD_MARGIN;
         let y = workArea.y + CARD_MARGIN;
@@ -832,11 +1038,10 @@ export default class CusatMunCountdownExtension extends Extension {
         this._tick();
     }
 
-    setCardVisible(visible) {
-        this.state.visible = Boolean(visible);
+    setPinned(pinned) {
+        this.state.pinned = Boolean(pinned);
         saveState(this.state);
-        if (this._card)
-            this._card.visible = this.state.visible;
+        this._applyPinState(false);
         this._tick();
     }
 }
